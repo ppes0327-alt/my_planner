@@ -50,31 +50,23 @@ st.divider()
 def generate_schedule(start, end, tasks_text, break_every):
     schedule = []
 
-    # datetime 객체로 변환
     current = datetime.combine(datetime.today(), start)
     end_dt  = datetime.combine(datetime.today(), end)
 
-    # 취침 시간이 기상 시간보다 빠른 경우 (예: 기상 22:00, 취침 06:00)
     if end_dt <= current:
         end_dt += timedelta(days=1)
 
-    # 전체 가용 시간(분) 계산
     total_minutes = int((end_dt - current).total_seconds() / 60)
-
-    # 할 일 목록 정리 (빈 줄 제거)
     task_list = [t.strip() for t in tasks_text.split("\n") if t.strip()]
 
     if not task_list:
         return []
 
-    # 활동 1개당 배분 시간 계산
     slot = total_minutes // len(task_list)
 
-    # ── for 반복문: 활동 목록을 순서대로 처리 ──
     for task in task_list:
         end_slot = current + timedelta(minutes=slot)
 
-        # ── if 조건문: 취침 시간 초과 방지 ──
         if end_slot > end_dt:
             end_slot = end_dt
 
@@ -86,11 +78,9 @@ def generate_schedule(start, end, tasks_text, break_every):
         })
         current = end_slot
 
-        # ── if 조건문: N분마다 휴식 자동 삽입 ──
         if slot >= break_every and current < end_dt:
             rest_end = current + timedelta(minutes=10)
 
-            # ── if 조건문: 휴식이 취침 시간을 넘지 않도록 ──
             if rest_end > end_dt:
                 rest_end = end_dt
 
@@ -109,53 +99,66 @@ def generate_schedule(start, end, tasks_text, break_every):
 # 시간표 생성 버튼
 # ───────────────────────────────────────────
 if st.button("📅 시간표 생성하기", use_container_width=True, type="primary"):
-
-    # 입력값 검증
     task_list = [t.strip() for t in activities.split("\n") if t.strip()]
 
     if not task_list:
         st.error("❗ 할 일 목록을 한 가지 이상 입력해주세요.")
     else:
-        result = generate_schedule(start_time, end_time, activities, break_interval)
+        # ✅ 시간표를 session_state에 저장 (새로고침해도 유지)
+        st.session_state["schedule"] = generate_schedule(start_time, end_time, activities, break_interval)
+        # ✅ 새 시간표 생성 시 체크 상태 초기화
+        st.session_state["checks"] = {}
 
-        st.subheader("📋 오늘의 시간표")
+# ───────────────────────────────────────────
+# 시간표 출력 (session_state에 저장된 결과 사용)
+# ───────────────────────────────────────────
+if "schedule" in st.session_state and st.session_state["schedule"]:
+    result = st.session_state["schedule"]
 
-        # 체크박스로 완료 표시
-        done_count = 0
-        total_count = 0
+    # checks 딕셔너리 없으면 초기화
+    if "checks" not in st.session_state:
+        st.session_state["checks"] = {}
 
-        # ── for 반복문: 시간표 항목을 순서대로 출력 ──
-        for i, item in enumerate(result):
+    st.subheader("📋 오늘의 시간표")
 
-            # ── if 조건문: 휴식 항목은 체크 없이 표시 ──
-            if item["휴식"]:
-                st.markdown(
-                    f"&nbsp;&nbsp;&nbsp;&nbsp;`{item['시작']} ~ {item['종료']}`&nbsp;&nbsp; {item['활동']}"
-                )
-            else:
-                total_count += 1
-                checked = st.checkbox(
-                    f"{item['시작']} ~ {item['종료']}  |  {item['활동']}",
-                    key=f"task_{i}"
-                )
+    done_count = 0
+    total_count = 0
 
-                # ── if 조건문: 체크된 항목 카운트 ──
-                if checked:
-                    done_count += 1
+    for i, item in enumerate(result):
 
-        st.divider()
-
-        # 달성률 계산 및 표시
-        if total_count > 0:
-            rate = done_count / total_count
-            st.progress(rate)
-
-            # ── if/elif/else 조건문: 달성률에 따라 메시지 변경 ──
-            if rate == 1.0:
-                st.success(f"🎉 달성률: {int(rate * 100)}%  —  오늘 하루 완벽해요!")
-            elif rate >= 0.5:
-                st.info(f"💪 달성률: {int(rate * 100)}%  —  절반 이상 완료! 조금만 더!")
-            else:
-                st.warning(f"📌 달성률: {int(rate * 100)}%  —  아직 할 일이 많아요, 파이팅!")
+        # ── if 조건문: 휴식 항목은 체크 없이 표시 ──
+        if item["휴식"]:
+            st.markdown(
+                f"&nbsp;&nbsp;&nbsp;&nbsp;`{item['시작']} ~ {item['종료']}`&nbsp;&nbsp; {item['활동']}"
+            )
         else:
-            st.info("체크박스를 눌러 완료한 항목을 표시해보세요!")
+            total_count += 1
+            key = f"task_{i}"
+
+            # ✅ 이전 체크 상태를 session_state에서 불러옴
+            prev = st.session_state["checks"].get(key, False)
+            checked = st.checkbox(
+                f"{item['시작']} ~ {item['종료']}  |  {item['활동']}",
+                value=prev,
+                key=key
+            )
+
+            # ✅ 체크 상태를 session_state에 저장
+            st.session_state["checks"][key] = checked
+
+            if checked:
+                done_count += 1
+
+    st.divider()
+
+    if total_count > 0:
+        rate = done_count / total_count
+        st.progress(rate)
+
+        # ── if/elif/else 조건문: 달성률에 따라 메시지 변경 ──
+        if rate == 1.0:
+            st.success(f"🎉 달성률: {int(rate * 100)}%  —  오늘 하루 완벽해요!")
+        elif rate >= 0.5:
+            st.info(f"💪 달성률: {int(rate * 100)}%  —  절반 이상 완료! 조금만 더!")
+        else:
+            st.warning(f"📌 달성률: {int(rate * 100)}%  —  아직 할 일이 많아요, 파이팅!")
